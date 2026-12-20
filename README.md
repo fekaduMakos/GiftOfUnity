@@ -59,6 +59,8 @@ If you already created the tables, run these files in Supabase SQL Editor, in or
 
 The first migration copies usernames from existing account metadata, adds a unique username index, and removes the profile email column. Existing accounts without username metadata need a username set manually. The second migration adds secure participant counts, assignment generation, recipient lookup, and an admin-only view of giver/recipient pairs. The third migration adds member messages with replies and an in-app announcement feed.
 
+For an existing project, run `20261220_admin_announcement_controls.sql` to grant approved admins permission to edit and delete announcements. Deploying the frontend does not apply this database migration.
+
 The `profiles` table stores `full_name` and `username` for the pending-member dashboard. Supabase Auth still requires an internal email-shaped login identifier; the app generates it from the username, never asks the user for an email, and does not store it in `profiles`.
 
 The approved-member assignment migration filters out pending and deactivated members when counting participants, generating assignments, and showing recipients. If an event already has assignments that include a deactivated member, refresh the admin dashboard and choose **Regenerate Assignments**; confirm to replace the old pairings with a draw for approved members only.
