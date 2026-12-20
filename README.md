@@ -55,12 +55,26 @@ If you already created the tables, run these files in Supabase SQL Editor, in or
 3. `supabase/migrations/20261219_communications.sql`
 4. `supabase/migrations/20261219_approved_member_assignments.sql`
 5. `supabase/migrations/20261220_admin_announcement_controls.sql`
+6. `supabase/migrations/20261220_repair_partial_assignments.sql`
 
 The first migration copies usernames from existing account metadata, adds a unique username index, and removes the profile email column. Existing accounts without username metadata need a username set manually. The second migration adds secure participant counts, assignment generation, recipient lookup, and an admin-only view of giver/recipient pairs. The third migration adds member messages with replies and an in-app announcement feed.
 
 The `profiles` table stores `full_name` and `username` for the pending-member dashboard. Supabase Auth still requires an internal email-shaped login identifier; the app generates it from the username, never asks the user for an email, and does not store it in `profiles`.
 
 The approved-member assignment migration filters out pending and deactivated members when counting participants, generating assignments, and showing recipients. If an event already has assignments that include a deactivated member, refresh the admin dashboard and choose **Regenerate Assignments**; confirm to replace the old pairings with a draw for approved members only.
+
+The partial-assignment repair migration replaces incomplete or outdated assignments with a complete draw for approved participants when an admin confirms regeneration. Complete valid assignments are left unchanged.
+
+To confirm the repair migration is active in the Supabase project connected to Vercel, run:
+
+```sql
+select pg_get_functiondef(
+  'public.generate_event_assignments(uuid)'::regprocedure
+) not like '%Some assignments already exist. Contact the administrator before retrying.%'
+as repair_migration_active;
+```
+
+The result should be `true`. If it is `false`, run `20261220_repair_partial_assignments.sql` in that project.
 
 The `events` table expects an optional `event_date date` column. Add it if missing:
 
