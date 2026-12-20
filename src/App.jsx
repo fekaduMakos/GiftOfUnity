@@ -24,6 +24,7 @@ import {
   Heart,
   Moon,
   Sun,
+  MessageSquare,
   Pencil,
   UserX
 } from 'lucide-react';
@@ -85,16 +86,23 @@ export default function App() {
   const [memberFilter, setMemberFilter] = useState('pending');
   const [editingMember, setEditingMember] = useState(null);
   const [memberEditError, setMemberEditError] = useState('');
+  const [messageModalOpen, setMessageModalOpen] = useState(false);
   const [theme, setTheme] = useState(() =>
     window.localStorage.getItem('gift-of-unity-theme') === 'dark'
       ? 'dark'
       : 'light'
   );
+  const closeMessageModal = useCallback(
+    () => setMessageModalOpen(false),
+    []
+  );
 
   // Gift recipient popup state
   const [recipientLoading, setRecipientLoading] = useState(false);
   const [recipientModal, setRecipientModal] = useState(null);
+  const [generatingEventId, setGeneratingEventId] = useState(null);
   const [assignmentResult, setAssignmentResult] = useState(null);
+  const [assignmentError, setAssignmentError] = useState('');
 
   const [newEvent, setNewEvent] = useState({
     event_name: '',
@@ -221,11 +229,15 @@ export default function App() {
 
       let eventData = eventRows.map(event => ({
         ...event,
-        participant_count: 0
+        participant_count: 0,
+        assignment_count: 0
       }));
 
-      // Load participant counts
-      if (eventRows.length > 0) {
+      // Participant statistics are restricted to approved accounts.
+      if (
+        profileData.approval_status === 'approved' &&
+        eventRows.length > 0
+      ) {
         const countResults = await Promise.all(
           eventRows.map(async event => {
             const {
@@ -556,14 +568,15 @@ export default function App() {
   const viewMyGiftRecipient = async (eventId) => {
     if (!session?.user || recipientLoading) return;
 
+    const selectedEvent = events.find(
+      event => event.id === eventId
+    );
+
     setRecipientLoading(true);
     setNotice('');
+    setRecipientModal(null);
 
     try {
-      const selectedEvent = events.find(
-        event => event.id === eventId
-      );
-
       if (!selectedEvent) {
         throw new Error('Event not found.');
       }
@@ -571,18 +584,6 @@ export default function App() {
       if (!joinedIds.includes(eventId)) {
         throw new Error(
           'You must join this event to view your gift recipient.'
-        );
-      }
-
-      if (
-        ![
-          'assignments_generated',
-          'reveal_open',
-          'completed'
-        ].includes(selectedEvent.status)
-      ) {
-        throw new Error(
-          'Gift assignments are not available yet.'
         );
       }
 
@@ -616,15 +617,17 @@ export default function App() {
       });
 
     } catch (error) {
+      const message = readableError(error);
       console.error(
         'Gift recipient error:',
         error
       );
 
-      setNotice(
-        'GIFT RECIPIENT ERROR: ' +
-        readableError(error)
-      );
+      setNotice('GIFT RECIPIENT ERROR: ' + message);
+      setRecipientModal({
+        eventName: selectedEvent?.event_name || 'this event',
+        error: message
+      });
 
     } finally {
       setRecipientLoading(false);
@@ -850,23 +853,33 @@ export default function App() {
   // ==========================================
 
   const generateAssignments = async (eventId) => {
-    if (!isAdmin || busy) return;
+    if (!isAdmin) {
+      setNotice('Only an approved administrator can generate assignments.');
+      return;
+    }
+
+    if (busy) return;
 
     const selectedEvent = events.find(event => event.id === eventId);
     if (
       selectedEvent &&
-      ['assignments_generated', 'reveal_open'].includes(selectedEvent.status) &&
       selectedEvent.assignment_count !== selectedEvent.participant_count &&
+      (
+        selectedEvent.assignment_count > 0 ||
+        ['assignments_generated', 'reveal_open'].includes(selectedEvent.status)
+      ) &&
       !window.confirm(
-        'Some existing assignments no longer match the approved members. Regenerate the full assignment list for approved members? Existing pairings will be replaced.'
+        'The existing assignments are incomplete or include inactive members. Replace them with a complete draw for approved members? Existing pairings will change.'
       )
     ) {
       return;
     }
 
     setBusy(true);
+    setGeneratingEventId(eventId);
     setNotice('');
     setAssignmentResult(null);
+    setAssignmentError('');
 
     try {
       const {
@@ -913,6 +926,7 @@ export default function App() {
         setNotice(
           `Assignments were generated for ${participantCount} members, but the admin list could not be loaded: ${readableError(assignmentListError)}`
         );
+        setAssignmentError(readableError(assignmentListError));
         return;
       }
 
@@ -924,13 +938,20 @@ export default function App() {
 
     } catch (error) {
       console.error('Assignment generation error:', error);
+      const message =
+        /Some assignments already exist\. Contact the administrator before retrying\./i
+          .test(error?.message || '')
+          ? 'Supabase is still using the old assignment function. Run supabase/migrations/20261220_repair_partial_assignments.sql in the same project connected to Vercel, then retry.'
+          : readableError(error);
       setNotice(
         'ASSIGNMENT GENERATION ERROR: ' +
-        readableError(error)
+        message
       );
+      setAssignmentError(message);
 
     } finally {
       setBusy(false);
+      setGeneratingEventId(null);
     }
   };
 
@@ -940,6 +961,7 @@ export default function App() {
     setBusy(true);
     setNotice('');
     setAssignmentResult(null);
+    setAssignmentError('');
 
     try {
       const {
@@ -970,10 +992,9 @@ export default function App() {
 
     } catch (error) {
       console.error('Assignment list error:', error);
-      setNotice(
-        'ASSIGNMENT LIST ERROR: ' +
-        readableError(error)
-      );
+      const message = readableError(error);
+      setNotice('ASSIGNMENT LIST ERROR: ' + message);
+      setAssignmentError(message);
 
     } finally {
       setBusy(false);
@@ -1269,6 +1290,21 @@ export default function App() {
           >
             {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
           </button>
+
+          {!isAdmin && (
+            <button
+              className="top-contact-button"
+              type="button"
+              onClick={() => setMessageModalOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={messageModalOpen}
+              aria-label="Message the Admin"
+              title="Message the Admin"
+            >
+              <MessageSquare size={16} />
+              <span>Message Admin</span>
+            </button>
+          )}
 
           <button
             className="icon-button"
@@ -1761,6 +1797,8 @@ export default function App() {
                     onViewRecipient={viewMyGiftRecipient}
                     onEditEvent={editEvent}
                     onArchiveEvent={archiveEvent}
+                    isGenerating={generatingEventId === event.id}
+                    isLoadingRecipient={recipientLoading}
                   />
                 ))}
               </div>
@@ -1786,6 +1824,8 @@ export default function App() {
           profile={profile}
           members={members}
           isAdmin={isAdmin}
+          messageModalOpen={messageModalOpen}
+          onCloseMessageModal={closeMessageModal}
         />
 
         {/* FOOTER */}
@@ -1840,7 +1880,9 @@ export default function App() {
             </button>
 
             <div className="gift-modal-icon">
-              <Gift size={36} />
+              {recipientModal.error
+                ? <AlertCircle size={36} />
+                : <Gift size={36} />}
             </div>
 
             <p className="eyebrow">
@@ -1848,28 +1890,85 @@ export default function App() {
             </p>
 
             <h2 id="gift-recipient-title">
-              Your Secret Gift Recipient
+              {recipientModal.error
+                ? 'Recipient not available'
+                : 'Your Secret Gift Recipient'}
             </h2>
 
-            <p>
-              Your assigned recipient for{' '}
-              <strong>{recipientModal.eventName}</strong>
-              {' '}is:
-            </p>
+            {recipientModal.error ? (
+              <>
+                <p>
+                  Could not load the recipient for{' '}
+                  <strong>{recipientModal.eventName}</strong>.
+                </p>
+                <div className="notice" role="alert">
+                  {recipientModal.error}
+                </div>
+              </>
+            ) : (
+              <>
+                <p>
+                  Your assigned recipient for{' '}
+                  <strong>{recipientModal.eventName}</strong>
+                  {' '}is:
+                </p>
 
-            <div className="gift-recipient-name">
-              {recipientModal.recipientName}
-            </div>
+                <div className="gift-recipient-name">
+                  {recipientModal.recipientName}
+                </div>
 
-            <p className="gift-secret-message">
-              <Heart size={17} />
-              Keep it secret and spread kindness!
-            </p>
+                <p className="gift-secret-message">
+                  <Heart size={17} />
+                  Keep it secret and spread kindness!
+                </p>
+              </>
+            )}
 
             <button
               type="button"
               className="gift-modal-done"
               onClick={() => setRecipientModal(null)}
+            >
+              Close
+            </button>
+          </section>
+        </div>
+      )}
+
+      {assignmentError && (
+        <div
+          className="gift-modal-overlay"
+          onClick={() => setAssignmentError('')}
+        >
+          <section
+            className="gift-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="assignment-error-title"
+            onClick={event => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="gift-modal-close"
+              onClick={() => setAssignmentError('')}
+              aria-label="Close assignment error"
+            >
+              <X size={20} />
+            </button>
+
+            <div className="gift-modal-icon">
+              <AlertCircle size={36} />
+            </div>
+
+            <p className="eyebrow">GIFT OF UNITY</p>
+            <h2 id="assignment-error-title">Assignments could not load</h2>
+            <div className="notice" role="alert">
+              {assignmentError}
+            </div>
+            <button
+              type="button"
+              className="gift-modal-done"
+              onClick={() => setAssignmentError('')}
             >
               Close
             </button>

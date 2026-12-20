@@ -272,7 +272,8 @@ begin
       return v_participant_count;
     end if;
 
-    raise exception 'Some assignments already exist. Contact the administrator before retrying.';
+    delete from public.assignments
+    where event_id = p_event_id;
   end if;
 
   for v_index in 1..v_participant_count loop

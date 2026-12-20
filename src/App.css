@@ -181,6 +181,27 @@ textarea:focus-visible {
   background: var(--primary-light);
 }
 
+.top-contact-button {
+  min-height: 39px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 11px;
+  color: var(--primary);
+  background: var(--primary-light);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.top-contact-button:hover:not(:disabled) {
+  background: var(--primary-light);
+  filter: brightness(0.97);
+}
+
 /* ================= MAIN CONTENT ================= */
 
 .main-content {
@@ -429,6 +450,43 @@ textarea:focus-visible {
   margin: 30px 0;
 }
 
+.message-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.72);
+}
+
+.message-modal {
+  position: relative;
+  width: min(100%, 700px);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+}
+
+.message-modal-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 1;
+}
+
+.message-modal > .communication-panel {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
 .communication-panel {
   min-width: 0;
   padding: 22px;
@@ -513,12 +571,22 @@ textarea:focus-visible {
   border-radius: 11px;
 }
 
+.announcement-card {
+  color: #ffffff;
+  background: linear-gradient(120deg, #126b49, #209768);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
 .announcement-card h3,
 .message-thread-heading h3 {
   margin: 0;
   color: #273a2e;
   font-size: 15px;
   overflow-wrap: anywhere;
+}
+
+.announcement-card h3 {
+  color: #ffffff;
 }
 
 .announcement-card p,
@@ -532,11 +600,19 @@ textarea:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.announcement-card p {
+  color: #e2f5e9;
+}
+
 .announcement-card small,
 .message-thread small,
 .message-reply small {
   color: var(--muted);
   font-size: 11px;
+}
+
+.announcement-card small {
+  color: #c9f4d9;
 }
 
 .message-thread-heading,
@@ -1737,6 +1813,16 @@ textarea:focus-visible {
   background: linear-gradient(120deg, #173b2a, #20563a);
 }
 
+:root[data-theme='dark'] .announcement-card {
+  color: #ffffff;
+  background: linear-gradient(120deg, #173b2a, #20563a);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+:root[data-theme='dark'] .announcement-card small {
+  color: #c9f4d9;
+}
+
 :root[data-theme='dark'] .brand b,
 :root[data-theme='dark'] .user-name,
 :root[data-theme='dark'] .main-content h1,
@@ -1766,6 +1852,14 @@ textarea:focus-visible {
 :root[data-theme='dark'] .footer,
 :root[data-theme='dark'] .footer p {
   color: #c1cec5;
+}
+
+:root[data-theme='dark'] .announcement-card h3 {
+  color: #ffffff;
+}
+
+:root[data-theme='dark'] .announcement-card p {
+  color: #e2f5e9;
 }
 
 :root[data-theme='dark'] .auth-tabs,
@@ -2018,6 +2112,10 @@ textarea:focus-visible {
     flex: 0 0 40px;
   }
 
+  .app-shell .top-actions .top-contact-button {
+    min-height: 40px;
+  }
+
   .app-shell .main-content {
     padding: 18px 13px;
   }
@@ -2157,6 +2255,16 @@ textarea:focus-visible {
 
 @media (max-width: 390px) {
   .app-shell .top-actions .user-name {
+    display: none;
+  }
+
+  .app-shell .top-actions .top-contact-button {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+  }
+
+  .app-shell .top-actions .top-contact-button span {
     display: none;
   }
 

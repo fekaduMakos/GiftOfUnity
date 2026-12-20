@@ -38,7 +38,9 @@ export default function EventCard({
   onViewAssignments,
   onViewRecipient,
   onEditEvent,
-  onArchiveEvent
+  onArchiveEvent,
+  isGenerating = false,
+  isLoadingRecipient = false
 }) {
   const date = event.event_date
     ? new Date(event.event_date).toLocaleDateString()
@@ -48,7 +50,7 @@ export default function EventCard({
     event.participant_count >= 2 &&
     event.assignment_count === event.participant_count;
 
-  const canGenerateAssignments =
+  const canGenerateAssignments = isAdmin &&
     [
       'registration_closed',
       'assignments_generated',
@@ -122,6 +124,7 @@ export default function EventCard({
         )}
 
         {!isAdmin && joined && [
+          'registration_closed',
           'assignments_generated',
           'reveal_open',
           'completed'
@@ -132,7 +135,7 @@ export default function EventCard({
             onClick={() => onViewRecipient(event.id)}
           >
             <Gift size={16} />
-            View My Gift Recipient
+            {isLoadingRecipient ? 'Loading recipient...' : 'View My Gift Recipient'}
           </button>
         )}
 
@@ -142,9 +145,11 @@ export default function EventCard({
             disabled={busy}
             onClick={() => onGenerateAssignments(event.id)}
           >
-            {['assignments_generated', 'reveal_open'].includes(event.status)
-              ? 'Regenerate Assignments'
-              : 'Generate Assignments'}
+            {isGenerating
+              ? 'Generating...'
+              : ['assignments_generated', 'reveal_open'].includes(event.status)
+                ? 'Regenerate Assignments'
+                : 'Generate Assignments'}
           </button>
         )}
 

@@ -16,10 +16,20 @@ function displayDate(value) {
   return new Date(value).toLocaleString();
 }
 
+function announcementPermissionError(error) {
+  if (error?.code === '42501') {
+    return 'Supabase denied this announcement change. Run supabase/migrations/20261220_admin_announcement_controls.sql in the connected project\'s SQL Editor, then confirm your profile is an approved admin.';
+  }
+
+  return readableError(error);
+}
+
 export default function CommunicationCenter({
   profile,
   members,
-  isAdmin
+  isAdmin,
+  messageModalOpen,
+  onCloseMessageModal
 }) {
   const [announcements, setAnnouncements] = useState([]);
   const [messages, setMessages] = useState([]);
@@ -84,6 +94,23 @@ export default function CommunicationCenter({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!messageModalOpen || isAdmin) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    const handleKeyDown = event => {
+      if (event.key === 'Escape') onCloseMessageModal();
+    };
+
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [messageModalOpen, isAdmin, onCloseMessageModal]);
 
   const getMemberName = (userId) => {
     if (userId === profile.id) {
@@ -208,22 +235,31 @@ export default function CommunicationCenter({
     setError('');
 
     try {
-      const { error: updateError } = await supabase
+      const {
+        data: updatedAnnouncements,
+        error: updateError
+      } = await supabase
         .from('announcements')
         .update({
           title: editingAnnouncement.title.trim(),
           body: editingAnnouncement.body.trim()
         })
-        .eq('id', editingAnnouncement.id);
+        .eq('id', editingAnnouncement.id)
+        .select('id');
 
       if (updateError) throw updateError;
+      if (!updatedAnnouncements?.length) {
+        throw new Error(
+          'No announcement was updated. Confirm the admin announcement permissions migration is applied.'
+        );
+      }
 
       setEditingAnnouncement(null);
       await loadData();
       setNotice('Announcement updated.');
 
     } catch (updateError) {
-      setError(readableError(updateError));
+      setError(announcementPermissionError(updateError));
 
     } finally {
       setBusy(false);
@@ -244,33 +280,173 @@ export default function CommunicationCenter({
     setError('');
 
     try {
-      const { error: deleteError } = await supabase
+      const {
+        data: deletedAnnouncements,
+        error: deleteError
+      } = await supabase
         .from('announcements')
         .delete()
-        .eq('id', announcementId);
+        .eq('id', announcementId)
+        .select('id');
 
       if (deleteError) throw deleteError;
+      if (!deletedAnnouncements?.length) {
+        throw new Error(
+          'No announcement was deleted. Confirm the admin announcement permissions migration is applied.'
+        );
+      }
 
       await loadData();
       setNotice('Announcement deleted.');
 
     } catch (deleteError) {
-      setError(readableError(deleteError));
+      setError(announcementPermissionError(deleteError));
 
     } finally {
       setBusy(false);
     }
   };
 
+  const messagePanel = (
+    <section className="communication-panel">
+      <div className="communication-heading">
+        <div>
+          <p className="eyebrow">
+            {isAdmin ? 'COMMUNITY SUPPORT' : 'NEED HELP?'}
+          </p>
+          <h2 id={!isAdmin ? 'message-admin-title' : undefined}>
+            {isAdmin ? 'Member Messages' : 'Message the Admin'}
+          </h2>
+        </div>
+        <MessageSquare size={22} />
+      </div>
+
+      {!isAdmin && (
+        <form
+          className="communication-form"
+          onSubmit={sendMessage}
+        >
+          <label>
+            Subject
+            <input
+              required
+              maxLength={120}
+              value={subject}
+              onChange={event => setSubject(event.target.value)}
+              placeholder="What do you need help with?"
+            />
+          </label>
+
+          <label>
+            Message
+            <textarea
+              required
+              maxLength={5000}
+              rows={4}
+              value={messageBody}
+              onChange={event => setMessageBody(event.target.value)}
+              placeholder="Write your message to the admin"
+            />
+          </label>
+
+          <button className="primary" type="submit" disabled={busy}>
+            <Send size={15} />
+            {busy ? 'Sending...' : 'Send message'}
+          </button>
+        </form>
+      )}
+
+      {loading ? (
+        <p className="muted">Loading messages...</p>
+      ) : messages.length === 0 ? (
+        <p className="communication-empty">
+          {isAdmin
+            ? 'No member messages yet.'
+            : 'Your messages to the admin will appear here.'}
+        </p>
+      ) : (
+        <div className="message-thread-list">
+          {messages.map(message => (
+            <article className="message-thread" key={message.id}>
+              <div className="message-thread-heading">
+                <div>
+                  <h3>{message.subject}</h3>
+                  <small>{getMemberName(message.sender_id)}</small>
+                </div>
+                <small>{displayDate(message.created_at)}</small>
+              </div>
+
+              <p className="message-thread-body">
+                {message.body}
+              </p>
+
+              <div className="message-replies">
+                {replies
+                  .filter(reply => reply.message_id === message.id)
+                  .map(reply => (
+                    <div className="message-reply" key={reply.id}>
+                      <div className="message-reply-heading">
+                        <strong>{getMemberName(reply.sender_id)}</strong>
+                        <small>{displayDate(reply.created_at)}</small>
+                      </div>
+                      <p>{reply.body}</p>
+                    </div>
+                  ))}
+              </div>
+
+              <form
+                className="message-reply-form"
+                onSubmit={event => sendReply(event, message.id)}
+              >
+                <textarea
+                  required
+                  maxLength={5000}
+                  rows={2}
+                  value={replyDrafts[message.id] || ''}
+                  onChange={event =>
+                    setReplyDrafts(current => ({
+                      ...current,
+                      [message.id]: event.target.value
+                    }))
+                  }
+                  aria-label={`Reply to ${message.subject}`}
+                  placeholder="Write a reply"
+                />
+                <button
+                  className="secondary"
+                  type="submit"
+                  disabled={busy || !(replyDrafts[message.id] || '').trim()}
+                >
+                  <Send size={14} />
+                  Reply
+                </button>
+              </form>
+            </article>
+          ))}
+        </div>
+      )}
+
+      <button
+        className="secondary communication-refresh"
+        type="button"
+        onClick={loadData}
+        disabled={loading || busy}
+      >
+        <RefreshCw size={15} />
+        Refresh messages
+      </button>
+    </section>
+  );
+
   return (
     <section className="communication-center">
-      {notice && (
+      {notice && (!messageModalOpen || isAdmin) && (
         <div className="communication-notice" role="status">
           {notice}
         </div>
       )}
 
-      {error && (
+      {error && (!messageModalOpen || isAdmin) && (
         <div className="notice" role="alert">
           {error}
         </div>
@@ -438,134 +614,43 @@ export default function CommunicationCenter({
         )}
       </section>
 
-      <section className="communication-panel">
-        <div className="communication-heading">
-          <div>
-            <p className="eyebrow">
-              {isAdmin ? 'COMMUNITY SUPPORT' : 'NEED HELP?'}
-            </p>
-            <h2>
-              {isAdmin ? 'Member Messages' : 'Message the Admin'}
-            </h2>
-          </div>
-          <MessageSquare size={22} />
-        </div>
-
-        {!isAdmin && (
-          <form
-            className="communication-form"
-            onSubmit={sendMessage}
-          >
-            <label>
-              Subject
-              <input
-                required
-                maxLength={120}
-                value={subject}
-                onChange={event => setSubject(event.target.value)}
-                placeholder="What do you need help with?"
-              />
-            </label>
-
-            <label>
-              Message
-              <textarea
-                required
-                maxLength={5000}
-                rows={4}
-                value={messageBody}
-                onChange={event => setMessageBody(event.target.value)}
-                placeholder="Write your message to the admin"
-              />
-            </label>
-
-            <button className="primary" type="submit" disabled={busy}>
-              <Send size={15} />
-              {busy ? 'Sending...' : 'Send message'}
-            </button>
-          </form>
-        )}
-
-        {loading ? (
-          <p className="muted">Loading messages...</p>
-        ) : messages.length === 0 ? (
-          <p className="communication-empty">
-            {isAdmin
-              ? 'No member messages yet.'
-              : 'Your messages to the admin will appear here.'}
-          </p>
-        ) : (
-          <div className="message-thread-list">
-            {messages.map(message => (
-              <article className="message-thread" key={message.id}>
-                <div className="message-thread-heading">
-                  <div>
-                    <h3>{message.subject}</h3>
-                    <small>{getMemberName(message.sender_id)}</small>
-                  </div>
-                  <small>{displayDate(message.created_at)}</small>
-                </div>
-
-                <p className="message-thread-body">
-                  {message.body}
-                </p>
-
-                <div className="message-replies">
-                  {replies
-                    .filter(reply => reply.message_id === message.id)
-                    .map(reply => (
-                      <div className="message-reply" key={reply.id}>
-                        <div className="message-reply-heading">
-                          <strong>{getMemberName(reply.sender_id)}</strong>
-                          <small>{displayDate(reply.created_at)}</small>
-                        </div>
-                        <p>{reply.body}</p>
-                      </div>
-                    ))}
-                </div>
-
-                <form
-                  className="message-reply-form"
-                  onSubmit={event => sendReply(event, message.id)}
+      {isAdmin
+        ? messagePanel
+        : messageModalOpen && (
+            <div
+              className="message-modal-backdrop"
+              onClick={onCloseMessageModal}
+            >
+              <div
+                className="message-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="message-admin-title"
+                onClick={event => event.stopPropagation()}
+              >
+                <button
+                  className="icon-button message-modal-close"
+                  type="button"
+                  onClick={onCloseMessageModal}
+                  aria-label="Close message form"
+                  title="Close"
                 >
-                  <textarea
-                    required
-                    maxLength={5000}
-                    rows={2}
-                    value={replyDrafts[message.id] || ''}
-                    onChange={event =>
-                      setReplyDrafts(current => ({
-                        ...current,
-                        [message.id]: event.target.value
-                      }))
-                    }
-                    aria-label={`Reply to ${message.subject}`}
-                    placeholder="Write a reply"
-                  />
-                  <button
-                    className="secondary"
-                    type="submit"
-                    disabled={busy || !(replyDrafts[message.id] || '').trim()}
-                  >
-                    <Send size={14} />
-                    Reply
-                  </button>
-                </form>
-              </article>
-            ))}
-          </div>
-        )}
-
-        <button
-          className="secondary communication-refresh"
-          type="button"
-          onClick={loadData}
-          disabled={loading || busy}
-        >
-          <RefreshCw size={15} />
-          Refresh messages
-        </button>
-      </section>
+                  <X size={18} />
+                </button>
+                {notice && (
+                  <div className="communication-notice" role="status">
+                    {notice}
+                  </div>
+                )}
+                {error && (
+                  <div className="notice" role="alert">
+                    {error}
+                  </div>
+                )}
+                {messagePanel}
+              </div>
+            </div>
+          )}
     </section>
   );
 }
