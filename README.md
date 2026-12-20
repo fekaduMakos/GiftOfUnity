@@ -112,6 +112,8 @@ For a production build:
 npm run build
 ```
 
+For Vercel, the included `vercel.json` installs development dependencies during the build so the Vite CLI is available, runs `npm run build`, and publishes `dist`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel's project environment variables for the Production environment, then redeploy.
+
 ## Important current scope
 
 This starter supports authentication, approval gating, event creation/editing/archiving, event joining, secure gift-assignment generation, member-to-admin messages with replies, an in-app announcement feed, dark mode, and admin controls for announcements and approved members. Archiving marks an event cancelled and preserves its history. Admins close registration and generate assignments; members can then view only their own recipient. The full giver/recipient list is restricted to approved administrators. Do not insert assignment records from the browser. Browser push notifications, one-time secret reveal, and audit-log writing still need dedicated work.

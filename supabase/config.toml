@@ -1,0 +1,4 @@
+project_id = "gift-of-unity"
+
+[functions.admin-update-member]
+verify_jwt = true
